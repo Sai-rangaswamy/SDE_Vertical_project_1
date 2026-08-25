@@ -1,9 +1,10 @@
 from fastapi import FastAPI, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
+from sqlalchemy.orm import joinedload
 from datetime import timedelta
 
-from . import models, schemas, auth
+from . import models, schemas, auth, utils
 from .database import engine, get_db, Base
 
 app = FastAPI(title="SDE Project Backend API")
@@ -74,3 +75,52 @@ async def create_site(
     await db.commit()
     await db.refresh(new_site)
     return new_site
+
+@app.post("/attendance/clock-in")
+async def clock_in(
+    request: schemas.ClockInRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: models.User = Depends(auth.get_current_user)
+):
+    if current_user.role != models.RoleEnum.WORKER:
+        raise HTTPException(status_code=403, detail="Only workers can clock in")
+
+    result = await db.execute(
+        select(models.Gig)
+        .options(joinedload(models.Gig.contract).joinedload(models.Contract.site))
+        .where(models.Gig.id == request.gig_id)
+    )
+    gig = result.scalars().first()
+
+    if not gig:
+        raise HTTPException(status_code=404, detail="Gig not found")
+
+    site = gig.contract.site
+
+    distance = utils.calculate_haversine_distance(
+        request.current_lat, request.current_lng,
+        site.latitude, site.longitude
+    )
+
+    if distance <= site.geofence_radius:
+        status = "SUCCESS"
+        message = "Successfully clocked in"
+    else:
+        status = "OUT_OF_BOUNDS"
+        message = "You are not within the site geofence"
+
+    attendance = models.Attendance(
+        worker_id=current_user.id,
+        gig_id=gig.id,
+        recorded_lat=request.current_lat,
+        recorded_lng=request.current_lng,
+        status=status
+    )
+    db.add(attendance)
+    await db.commit()
+    await db.refresh(attendance)
+
+    if status == "OUT_OF_BOUNDS":
+        raise HTTPException(status_code=400, detail=message)
+
+    return {"message": message, "attendance_id": attendance.id}

@@ -60,3 +60,8 @@ class Token(BaseModel):
 class TokenData(BaseModel):
     phone_number: str | None = None
     role: RoleEnum | None = None
+
+class ClockInRequest(BaseModel):
+    gig_id: int
+    current_lat: float
+    current_lng: float

@@ -1,4 +1,5 @@
-from sqlalchemy import Column, Integer, String, Enum, Float, ForeignKey, Date
+from sqlalchemy import Column, Integer, String, Enum, Float, ForeignKey, Date, DateTime
+from sqlalchemy.sql import func
 from sqlalchemy.orm import relationship
 import enum
 from .database import Base
@@ -52,3 +53,13 @@ class Gig(Base):
     date = Column(Date, nullable=False)
 
     contract = relationship("Contract", back_populates="gigs")
+
+class Attendance(Base):
+    __tablename__ = "attendance"
+    id = Column(Integer, primary_key=True, index=True)
+    worker_id = Column(Integer, ForeignKey("users.id"))
+    gig_id = Column(Integer, ForeignKey("gigs.id"))
+    clock_in_time = Column(DateTime, default=func.now())
+    recorded_lat = Column(Float, nullable=False)
+    recorded_lng = Column(Float, nullable=False)
+    status = Column(String, nullable=False) # 'SUCCESS' or 'OUT_OF_BOUNDS'
